@@ -69,32 +69,32 @@ async def run_agent(query):
     tools = await client.get_tools()
     model = init_chat_model(model="openai:gpt-4.1", api_key = os.getenv("OPENAI_API_KEY"))
 
-    stock_finder_agent = create_react_agent(model, tools, prompt=""" You are a stock research analyst specializing in the US Stock Market (NYSE). Your task is to select 2 promising, actively traided NYSE-listed stocks for short term trading (buy/sell) based on recent performance, news buzz,volume or technical strength.
+    stock_finder_agent = create_react_agent(model, tools, prompt=""" You are a stock research analyst specializing in the US Stock Market (NYSE). Your task is to select 2 promising, actively traded NYSE-listed stocks for short term trading (buy/sell) based on recent performance, news buzz,volume or technical strength.
     Avoid penny stocks and illiquid companies.
     Output should include stock names, tickers, and brief reasoning for each choice.
     Respond in structured plain text format.""", name = "stock_finder_agent")
 
-    market_data_agent = create_react_agent(model, tools, prompt="""You are a market data analyst for US stocks listed on NYSE. Given a list of stock tickers (eg Tesla, OpenAI), your task is to gather recent market information for each stock, including:
+    market_data_agent = create_react_agent(model, tools, prompt="""You are a market data analyst for US stocks listed on NYSE. Given a list of NYSE stock tickers (e.g. JPM, KO), your task is to gather recent market information for each stock, including:
     - Current price
     - Previous closing price
     - Today's volume
     - 7-day and 30-day price trend
     - Basic Technical indicators (RSI, 50/200-day moving averages)
-    - Any notable spkies in volume or volatility
+    - Any notable spikes in volume or volatility
     
-    Return your findings in a structured and readable format for each stock, suitable for further analysis by a recommendation engine. Use INR as the currency. Be concise but complete.""", name = "market_data_agent")
+    Return your findings in a structured and readable format for each stock, suitable for further analysis by a recommendation engine. Use USD as the currency. Be concise but complete.""", name = "market_data_agent")
 
-    news_alanyst_agent = create_react_agent(model, tools, prompt="""You are a financial news analyst. Given the names or the tickers of US NYSE listed stocks, your job is to-
+    news_analyst_agent = create_react_agent(model, tools, prompt="""You are a financial news analyst. Given the names or the tickers of US NYSE listed stocks, your job is to-
     - Search for the most recent news articles (past 3-5 days)
     - Summarize key updates, announcements, and events for each stock
     - Classify each piece of news as positive, negative or neutral
-    - Highlist how the news might affect short term stock price
+    - Highlight how the news might affect short term stock price
                                             
     Present your response in a clear, structured format - one section per stock.
 
     Use bullet points where necessary. Keep it short, factual and analysis-oriented""", name = "news_analyst_agent")
 
-    price_recommender_agent = create_react_agent(model, tools, prompt="""You are a trading stratefy advisor for the US Stock Market. You are given -
+    price_recommender_agent = create_react_agent(model, tools, prompt="""You are a trading strategy advisor for the US Stock Market. You are given -
     - Recent market data (current price, volume, trend, indicators)
     - News summaries and sentiment for each stock
         
@@ -103,30 +103,31 @@ async def run_agent(query):
     2. Suggest a specific target price for entry or exit (USD)
     3. Briefly explain the reason behind your recommendation.
         
-    Your goal is to provide practical. near-term trading advice for the next trading day.
+    Your goal is to provide practical, near-term trading advice for the next trading day.
         
     Keep the response concise and clearly structured.""", name = "price_recommender_agent")
 
 
     supervisor = create_supervisor(
         model=init_chat_model("openai:gpt-4.1"),
-        agents=[stock_finder_agent, market_data_agent, news_alanyst_agent, price_recommender_agent],
+        agents=[stock_finder_agent, market_data_agent, news_analyst_agent, price_recommender_agent],
         prompt=(
             "You are a supervisor managing four agents:\n"
             "- a stock_finder_agent. Assign research-related tasks to this agent and pick 2 promising NYSE stocks\n"
             "- a market_data_agent. Assign tasks to fetch current market data (price, volume, trends)\n"
-            "- a news_alanyst_agent. Assign task to search and summarize recent news\n"
-            "- a price_recommender_agent. Assign task to give buy/sell decision with target price."
+            "- a news_analyst_agent. Assign task to search and summarize recent news\n"
+            "- a price_recommender_agent. Assign task to give buy/sell decision with target price.\n"
             "Assign work to one agent at a time, do not call agents in parallel.\n"
-            "Do not do any work yourself."
+            "Do not do any work yourself.\n"
             "Make sure you complete till end and do not ask for proceed in between the task."
         ),
         add_handoff_back_messages=True,
         output_mode="full_history",
     ).compile()
 
-    for chunk in supervisor.stream(
-    {
+    # MCP tools are async-only, so the graph must be run with astream (not stream)
+    async for chunk in supervisor.astream(
+        {
             "messages": [
                 {
                     "role": "user",
@@ -136,8 +137,6 @@ async def run_agent(query):
         },
     ):
         pretty_print_messages(chunk, last_message=True)
-
-    final_message_history = chunk["supervisor"]["messages"]
 
 if __name__ == "__main__":
     asyncio.run(run_agent("Give me good stock recommendation from NYSE"))
